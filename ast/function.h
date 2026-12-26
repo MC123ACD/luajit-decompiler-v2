@@ -344,6 +344,7 @@ struct Ast::Function {
 				if (slotInfos[i].isParameter || !slotInfos[i].activeSlotScope) continue;
 
 				for (uint32_t j = slotInfos[i].slotScopes.size() - 1; j-- && (*slotInfos[i].slotScopes[j])->scopeBegin <= id;) {
+					if ((*slotInfos[i].slotScopes[j])->scopeEnd < id) continue;
 					(*slotInfos[i].activeSlotScope)->scopeEnd = (*slotInfos[i].slotScopes[j])->scopeEnd;
 					(*slotInfos[i].activeSlotScope)->usages += (*slotInfos[i].slotScopes[j])->usages + 1;
 
@@ -356,8 +357,6 @@ struct Ast::Function {
 					*slotInfos[i].slotScopes[j] = *slotInfos[i].activeSlotScope;
 					slotInfos[i].slotScopes.erase(slotInfos[i].slotScopes.begin() + j);
 				}
-
-				if ((*slotInfos[i].activeSlotScope)->scopeEnd < id) (*slotInfos[i].activeSlotScope)->scopeEnd = id;
 			}
 		}
 

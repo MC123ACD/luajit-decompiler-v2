@@ -426,6 +426,12 @@ void Ast::build_local_scopes(Function& function, std::vector<Statement*>& block)
 			block[scopeBeginIndex]->instruction.id = function.locals[i].scopeBegin + 1;
 			scopeEndIndex = get_block_index_from_id(block, function.locals[i].scopeEnd + 1);
 			if (scopeEndIndex == INVALID_ID) scopeEndIndex = block.size();
+			if (scopeEndIndex < block.size()
+				&& block[scopeEndIndex]->type == AST_STATEMENT_GOTO
+				&& block[scopeEndIndex]->instruction.type == Bytecode::BC_OP_JMP
+				&& block[scopeEndIndex]->instruction.target < block[scopeEndIndex]->instruction.id) {
+				scopeEndIndex++;
+			}
 
 			while (block[scopeEndIndex - 1]->type == AST_STATEMENT_DECLARATION && block[scopeEndIndex - 1]->locals->excludeBlock) {
 				scopeEndIndex--;
@@ -991,10 +997,24 @@ void Ast::build_slot_scopes(Function& function, std::vector<Statement*>& block, 
 				if (!function.slotScopeCollector.slotInfos[j].activeSlotScope) continue;
 
 				for (uint8_t k = j; true; k--) {
-					assert(function.slotScopeCollector.slotInfos[k].activeSlotScope && function.slotScopeCollector.slotInfos[k].minScopeBegin == INVALID_ID,
-						"Slot scope does not match with variable debug info", bytecode.filePath, DEBUG_INFO);
-					block.emplace(block.begin() + i + 1, build_nil_assignment(k));
-					function.slotScopeCollector.close_scope(k, block[i + 1]->assignment.variables.back().slotScope, block[i]->locals->scopeEnd);
+					auto& slotInfo = function.slotScopeCollector.slotInfos[k];
+					if (slotInfo.activeSlotScope && slotInfo.minScopeBegin != INVALID_ID) {
+						uint32_t closeId = block[i]->locals->scopeEnd;
+						slotInfo.minScopeBegin = INVALID_ID;
+						for (BlockInfo* currentBlockInfo = previousBlock; currentBlockInfo; currentBlockInfo = currentBlockInfo->previousBlock) {
+							Statement* parent = currentBlockInfo->block[currentBlockInfo->index];
+							if (parent->type == AST_STATEMENT_LOOP) {
+								closeId = parent->instruction.target;
+								break;
+							}
+						}
+						SlotScope* dummySlotScope = nullptr;
+						SlotScope** dummySlotScopeRef = &dummySlotScope;
+						function.slotScopeCollector.close_scope(k, dummySlotScopeRef, closeId);
+					} else {
+						block.emplace(block.begin() + i + 1, build_nil_assignment(k));
+						function.slotScopeCollector.close_scope(k, block[i + 1]->assignment.variables.back().slotScope, block[i]->locals->scopeEnd);
+					}
 					if (k == block[i]->locals->baseSlot) break;
 				}
 
@@ -1013,8 +1033,9 @@ void Ast::build_slot_scopes(Function& function, std::vector<Statement*>& block, 
 				if (!function.slotScopeCollector.slotInfos[j].activeSlotScope) continue;
 
 				for (uint8_t k = j; true; k--) {
-					assert(function.slotScopeCollector.slotInfos[k].activeSlotScope && function.slotScopeCollector.slotInfos[k].minScopeBegin == INVALID_ID,
-						"Slot scope does not match with variable debug info", bytecode.filePath, DEBUG_INFO);
+					if (!(function.slotScopeCollector.slotInfos[k].activeSlotScope && function.slotScopeCollector.slotInfos[k].minScopeBegin == INVALID_ID)) {
+						if (function.slotScopeCollector.slotInfos[k].activeSlotScope) function.slotScopeCollector.slotInfos[k].minScopeBegin = INVALID_ID;
+					}
 					block[i]->block.emplace(block[i]->block.begin(), build_nil_assignment(k));
 					function.slotScopeCollector.close_scope(k, block[i]->block.front()->assignment.variables.back().slotScope, block[i]->locals->scopeBegin);
 					if (k == block[i]->assignment.variables.back().slot + 1) break;

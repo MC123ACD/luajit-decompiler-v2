@@ -373,7 +373,9 @@ int main(int argc, char* argv[]) {
 }
 
 void print(const std::string& message) {
-	WriteConsoleA(CONSOLE_OUTPUT, (message + '\n').data(), message.size() + 1, NULL, NULL);
+	std::string line = message + '\n';
+	DWORD written = 0;
+	WriteFile(CONSOLE_OUTPUT, line.data(), (DWORD)line.size(), &written, NULL);
 }
 
 /*
