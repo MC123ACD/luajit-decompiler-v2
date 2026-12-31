@@ -429,7 +429,8 @@ void Ast::build_local_scopes(Function& function, std::vector<Statement*>& block)
 			if (scopeEndIndex < block.size()
 				&& block[scopeEndIndex]->type == AST_STATEMENT_GOTO
 				&& block[scopeEndIndex]->instruction.type == Bytecode::BC_OP_JMP
-				&& block[scopeEndIndex]->instruction.target < block[scopeEndIndex]->instruction.id) {
+				&& block[scopeEndIndex]->instruction.target < block[scopeEndIndex]->instruction.id
+				&& block[scopeEndIndex]->instruction.target > function.locals[i].scopeBegin) {
 				scopeEndIndex++;
 			}
 
@@ -2113,7 +2114,49 @@ void Ast::eliminate_conditions(Function& function, std::vector<Statement*>& bloc
 				break;
 			}
 
-			if (index == INVALID_ID) continue;
+			if (index == INVALID_ID) {
+				if (i + 1 < block.size()
+					&& block[i]->assignment.variables.size() == 1
+					&& block[i]->assignment.variables.back().type == AST_VARIABLE_SLOT
+					&& block[i]->assignment.expressions.size() == 1
+					&& (block[i]->instruction.type == Bytecode::BC_OP_ISTC || block[i]->instruction.type == Bytecode::BC_OP_ISFC)
+					&& block[i + 1]->type == AST_STATEMENT_DECLARATION
+					&& block[i + 1]->assignment.variables.size() == 1
+					&& block[i + 1]->assignment.variables.back().type == AST_VARIABLE_SLOT
+					&& block[i + 1]->assignment.expressions.size() == 1
+					&& block[i + 1]->assignment.variables.back().slot == block[i]->assignment.variables.back().slot
+					&& function.is_valid_label(targetLabel)
+					&& function.labels[targetLabel].jumpIds.size() == 1
+					&& function.labels[targetLabel].jumpIds.front() == block[i]->instruction.id
+					&& function.labels[targetLabel].target == block[i]->instruction.id + 2) {
+					Variable& conditionVariable = block[i]->assignment.variables.back();
+					Variable& declarationVariable = block[i + 1]->assignment.variables.back();
+
+					if (*conditionVariable.slotScope != *declarationVariable.slotScope) {
+						(*declarationVariable.slotScope)->usages += (*conditionVariable.slotScope)->usages;
+						if ((*conditionVariable.slotScope)->scopeBegin < (*declarationVariable.slotScope)->scopeBegin)
+							(*declarationVariable.slotScope)->scopeBegin = (*conditionVariable.slotScope)->scopeBegin;
+						if ((*conditionVariable.slotScope)->scopeEnd > (*declarationVariable.slotScope)->scopeEnd)
+							(*declarationVariable.slotScope)->scopeEnd = (*conditionVariable.slotScope)->scopeEnd;
+						*conditionVariable.slotScope = *declarationVariable.slotScope;
+						if (conditionVariable.slotScope != declarationVariable.slotScope)
+							function.slotScopeCollector.remove_scope(conditionVariable.slot, conditionVariable.slotScope);
+					}
+
+					Expression* expression = new_expression(AST_EXPRESSION_BINARY_OPERATION);
+					expression->binaryOperation->type = block[i]->instruction.type == Bytecode::BC_OP_ISFC ? AST_BINARY_AND : AST_BINARY_OR;
+					expression->binaryOperation->leftOperand = block[i]->assignment.expressions.front();
+					expression->binaryOperation->rightOperand = block[i + 1]->assignment.expressions.front();
+					block[i + 1]->assignment.expressions.front() = expression;
+					block[i + 1]->instruction.label = block[i]->instruction.label;
+					function.remove_jump(block[i]->instruction.id, block[i]->instruction.id + 2);
+					function.remove_jump(block[i]->instruction.id + 1, block[i]->instruction.target);
+					block.erase(block.begin() + i);
+					continue;
+				}
+
+				continue;
+			}
 			assignmentIndex = index;
 			break;
 		case AST_STATEMENT_GOTO:
