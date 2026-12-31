@@ -22,17 +22,17 @@ jobs:
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           if (-not (Test-Path $vswhere)) {
-            throw "vswhere.exe not found: $vswhere"
+            throw "未找到 vswhere.exe：$vswhere"
           }
 
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vsPath) {
-            throw "Visual Studio with the C++ toolchain was not found."
+            throw "未找到包含 C++ 工具链的 Visual Studio。"
           }
 
           $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
           if (-not (Test-Path $vcvars)) {
-            throw "vcvars64.bat not found: $vcvars"
+            throw "未找到 vcvars64.bat：$vcvars"
           }
 
           "VCVARS=$vcvars" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -61,7 +61,7 @@ jobs:
           $sha = "${{ github.sha }}"
           $asset = "build/luajit-decompiler-v2.exe"
           $title = "Build #${{ github.run_number }} ($($sha.Substring(0, 7)))"
-          $notes = "Automated build for commit $sha.`n`nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          $notes = "提交 $sha 的自动构建。`n`nWorkflow run：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
