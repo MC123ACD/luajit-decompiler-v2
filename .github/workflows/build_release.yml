@@ -1,0 +1,95 @@
+name: 构建并发布 Release
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: 构建 Windows x64
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 定位 MSVC
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          "VSPATH=$vsPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 构建
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Import-Module (Join-Path $env:VSPATH 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $env:VSPATH -SkipAutomaticLocation -DevCmdArguments '-arch=x64' | Out-Null
+
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          cl /nologo /std:c++20 /O2 /J /EHsc /W0 /DNDEBUG /Fobuild\ /Fe:build\luajit-decompiler-v2.exe main.cpp ast\ast.cpp bytecode\bytecode.cpp bytecode\prototype.cpp lua\lua.cpp /link user32.lib shlwapi.lib comdlg32.lib
+          if ($LASTEXITCODE -ne 0) {
+            throw "编译失败，cl 退出码：$LASTEXITCODE"
+          }
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: luajit-decompiler-v2-win64
+          path: build/luajit-decompiler-v2.exe
+          if-no-files-found: error
+
+  release:
+    name: 发布 Release
+    runs-on: windows-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v7
+        with:
+          name: luajit-decompiler-v2-win64
+          path: build
+
+      - name: 发布 Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          
+          $sha = "${{ github.sha }}"
+          $shortSha = $sha.Substring(0, 7)
+          $tag = "build-${{ github.run_number }}"
+          $asset = "build/luajit-decompiler-v2.exe"
+          $title = "Build #${{ github.run_number }} ($shortSha)"
+          $commitMsg = gh api "repos/$env:GH_REPO/commits/$sha" --jq '.commit.message | split("\n")[0]'
+
+          $notes = @"
+          自动由 GitHub Actions 构建并发布。
+
+          - 提交：[$sha](https://github.com/$env:GH_REPO/commit/$sha)
+          - 提交消息：$commitMsg
+          - 分支：``$env:GITHUB_REF_NAME``
+          "@
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title $title --notes $notes
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --target $sha --title $title --notes $notes
+          }
