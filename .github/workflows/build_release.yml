@@ -49,10 +49,11 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
     name: 发布 Release
     runs-on: windows-latest
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: write
 
@@ -71,11 +72,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           
-          $sha = "${{ github.sha }}"
+          $sha = "$env:GITHUB_SHA"
           $shortSha = $sha.Substring(0, 7)
-          $tag = "build-${{ github.run_number }}"
+          $tag = "build-$shortSha"
           $asset = "build/luajit-decompiler-v2.exe"
-          $title = "Build #${{ github.run_number }} ($shortSha)"
+          $title = "Build #$env:GITHUB_RUN_NUMBER ($shortSha)"
           $commitMsg = gh api "repos/$env:GH_REPO/commits/$sha" --jq '.commit.message | split("\n")[0]'
 
           $notes = @"
